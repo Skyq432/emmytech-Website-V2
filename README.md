@@ -105,7 +105,9 @@ Player names and phone numbers (with WhatsApp opt-in) are saved in `quiz_players
 
 Setup:
 
-1. Apply the migration `supabase/migrations/20261206000000_live_quiz.sql` (`npx supabase db push`).
-2. Add `SUPABASE_SERVICE_ROLE_KEY` and `QUIZ_HOST_PIN` to the server environment (Netlify env vars, `.env.local` locally).
+1. The database is already in place: it lives in the Emmytech OS repo (see `supabase/GAME-DATABASE.md`). Games are
+   hosted from Emmytech OS (Marketing > EmmyTechooooo! Game).
+2. The old website host page (`/play/host`) only works if `SUPABASE_SERVICE_ROLE_KEY` and `QUIZ_HOST_PIN` are set
+   in the server environment; without them it refuses.
 3. For 500+ players, check the Supabase plan's Realtime limits (concurrent connections and messages per second).
    Phones fall back to polling if Realtime is unavailable, so the game keeps running either way.
