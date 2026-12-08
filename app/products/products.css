@@ -3739,3 +3739,1186 @@
   .products-page .wheel-fab span.wheel-fab-copy { display: grid; }
   .products-page .wheel-fab-copy small { display: none; }
 }
+
+
+/* SMS CASH-OFF RETURN */
+
+.sms-cashoff-section {
+  padding: 22px 0 4px;
+  background: var(--product-bg, #f6f8fc);
+}
+
+.sms-cashoff-banner {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  justify-content: space-between;
+  gap: 32px;
+  align-items: center;
+  padding: 26px 30px;
+  border: 1px solid rgba(3, 36, 137, 0.11);
+  border-radius: 22px;
+  background:
+    radial-gradient(
+      circle at 92% 15%,
+      rgba(255, 177, 0, 0.20),
+      transparent 28%
+    ),
+    linear-gradient(
+      135deg,
+      #ffffff 0%,
+      #f8faff 100%
+    );
+  box-shadow:
+    0 14px 38px rgba(3, 36, 137, 0.08);
+}
+
+.sms-cashoff-banner::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 5px;
+  background: #ffb100;
+}
+
+.sms-cashoff-loading {
+  min-height: 126px;
+}
+
+.sms-cashoff-copy {
+  max-width: 720px;
+}
+
+.sms-cashoff-eyebrow {
+  display: inline-block;
+  margin-bottom: 8px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: #032489;
+}
+
+.sms-cashoff-banner h2 {
+  margin: 0;
+  color: #0b1838;
+  font-size: clamp(22px, 3vw, 32px);
+  line-height: 1.12;
+}
+
+.sms-cashoff-banner p {
+  margin: 10px 0 0;
+  max-width: 700px;
+  color: #68728a;
+  line-height: 1.65;
+}
+
+.sms-cashoff-rewards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(135px, 1fr));
+  gap: 10px;
+  min-width: 330px;
+}
+
+.sms-reward-card {
+  padding: 15px 16px;
+  border: 1px solid rgba(3, 36, 137, 0.10);
+  border-radius: 15px;
+  background: rgba(255, 255, 255, 0.88);
+}
+
+.sms-reward-card span {
+  display: block;
+  margin-bottom: 4px;
+  color: #778097;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sms-reward-card strong {
+  color: #032489;
+  font-size: 21px;
+}
+
+.sms-cashoff-close {
+  grid-column: 1 / -1;
+  min-height: 43px;
+  border: 0;
+  border-radius: 12px;
+  background: #032489;
+  color: #ffffff;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.sms-cashoff-close:hover {
+  filter: brightness(1.08);
+}
+
+@media (max-width: 800px) {
+  .sms-cashoff-banner {
+    align-items: stretch;
+    flex-direction: column;
+    padding: 22px;
+  }
+
+  .sms-cashoff-rewards {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+@media (max-width: 480px) {
+  .sms-cashoff-rewards {
+    grid-template-columns: 1fr;
+  }
+
+  .sms-cashoff-close {
+    grid-column: auto;
+  }
+}
+
+
+/* ==========================================================
+   PREMIUM CASH-OFF WELCOME
+   ========================================================== */
+
+.cashoff-welcome-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1600;
+
+  display: grid;
+  place-items: center;
+
+  padding: 20px;
+
+  background:
+    rgba(9, 20, 48, 0.26);
+
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+
+  animation:
+    cashoff-backdrop-in
+    180ms ease-out both;
+}
+
+
+.cashoff-welcome-modal {
+  position: relative;
+
+  width: min(380px, 100%);
+
+  padding: 24px 24px 20px;
+
+  overflow: hidden;
+
+  border:
+    1px solid #e5e8ef;
+
+  border-radius: 20px;
+
+  background: #ffffff;
+
+  color: #151a33;
+
+  box-shadow:
+    0 26px 70px
+    rgba(7, 20, 60, 0.18);
+
+  animation:
+    cashoff-modal-in
+    240ms
+    cubic-bezier(.22,.8,.28,1)
+    both;
+}
+
+
+.cashoff-welcome-modal::before {
+  content: "";
+
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+
+  height: 3px;
+
+  background:
+    linear-gradient(
+      90deg,
+      #0f1b5e,
+      #17358f 72%,
+      #f5a800
+    );
+}
+
+
+.cashoff-welcome-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+
+  display: grid;
+  place-items: center;
+
+  width: 34px;
+  height: 34px;
+
+  border:
+    1px solid #e7e9ef;
+
+  border-radius: 50%;
+
+  background: #f8f9fb;
+
+  color: #7c8494;
+
+  cursor: pointer;
+}
+
+
+.cashoff-welcome-close:hover {
+  color: #151a33;
+  background: #f1f3f6;
+}
+
+
+.cashoff-welcome-brand {
+  display: flex;
+  align-items: center;
+
+  gap: 10px;
+
+  min-height: 40px;
+
+  margin-bottom: 20px;
+  padding-right: 46px;
+}
+
+
+.cashoff-welcome-logo {
+  width: auto;
+  height: 34px;
+
+  max-width: 145px;
+
+  object-fit: contain;
+  object-position: left center;
+}
+
+
+.cashoff-welcome-brand > span {
+  padding-left: 10px;
+
+  border-left:
+    1px solid #e3e6ed;
+
+  color: #9a9fab;
+
+  font-size: 11px;
+  font-weight: 600;
+}
+
+
+.cashoff-welcome-kicker {
+  margin-bottom: 6px;
+
+  color: #b97600;
+
+  font-size: 11px;
+  font-weight: 800;
+
+  letter-spacing: .08em;
+
+  text-transform: uppercase;
+}
+
+
+.cashoff-welcome-modal h2 {
+  margin: 0 0 8px;
+
+  color: #151a33;
+
+  font-size: 1.35rem;
+  font-weight: 700;
+
+  line-height: 1.25;
+
+  letter-spacing: -.015em;
+}
+
+
+.cashoff-welcome-intro {
+  margin: 0 0 17px;
+
+  color: #747b89;
+
+  font-size: 13px;
+
+  line-height: 1.62;
+}
+
+
+.cashoff-welcome-intro strong {
+  color: #4b5261;
+}
+
+
+.cashoff-welcome-balance {
+  margin-bottom: 13px;
+
+  padding: 17px 19px 16px;
+
+  border-radius: 14px;
+
+  background:
+    linear-gradient(
+      140deg,
+      #0f1b5e,
+      #152878
+    );
+
+  color: #ffffff;
+}
+
+
+.cashoff-welcome-balance-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  gap: 10px;
+
+  margin-bottom: 12px;
+}
+
+
+.cashoff-welcome-balance-top
+> span:first-child {
+  color: #b9c0e8;
+
+  font-size: 10px;
+  font-weight: 700;
+
+  letter-spacing: .08em;
+
+  text-transform: uppercase;
+}
+
+
+.cashoff-ready-pill {
+  display: inline-flex;
+  align-items: center;
+
+  gap: 4px;
+
+  padding: 5px 8px;
+
+  border-radius: 999px;
+
+  background: #fdf3dc;
+
+  color: #7a5100;
+
+  font-size: 10px;
+  font-weight: 700;
+}
+
+
+.cashoff-welcome-amount {
+  display: flex;
+  align-items: flex-start;
+
+  gap: 2px;
+}
+
+
+.cashoff-welcome-amount small {
+  margin-top: 3px;
+
+  color: #ffffff;
+
+  font-size: 16px;
+  font-weight: 600;
+}
+
+
+.cashoff-welcome-amount strong {
+  color: #ffffff;
+
+  font-size: 40px;
+  font-weight: 650;
+
+  line-height: 1;
+
+  letter-spacing: -.04em;
+
+  font-variant-numeric:
+    tabular-nums;
+}
+
+
+.cashoff-welcome-balance p {
+  margin: 8px 0 0;
+
+  color: #b9c0e8;
+
+  font-size: 11px;
+
+  line-height: 1.45;
+}
+
+
+.cashoff-welcome-spins {
+  display: flex;
+  align-items: center;
+
+  min-height: 43px;
+
+  margin-bottom: 16px;
+
+  padding: 10px 13px;
+
+  gap: 7px;
+
+  border:
+    1px solid #f1dfb6;
+
+  border-radius: 12px;
+
+  background: #fdf8ed;
+
+  color: #b97600;
+}
+
+
+.cashoff-welcome-spins strong {
+  color: #403b30;
+
+  font-size: 12px;
+  font-weight: 700;
+}
+
+
+.cashoff-welcome-spins span {
+  color: #9b9da4;
+
+  font-size: 11px;
+}
+
+
+.cashoff-welcome-primary,
+.cashoff-welcome-secondary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 100%;
+
+  gap: 8px;
+
+  border-radius: 12px;
+
+  font: inherit;
+  font-weight: 700;
+
+  cursor: pointer;
+
+  transition:
+    transform 150ms ease,
+    opacity 150ms ease,
+    background 150ms ease;
+}
+
+
+.cashoff-welcome-primary {
+  min-height: 48px;
+
+  border: 0;
+
+  background: #f5a800;
+
+  color: #0a1345;
+
+  font-size: 14px;
+}
+
+
+.cashoff-welcome-primary:hover {
+  opacity: .92;
+  transform: translateY(-1px);
+}
+
+
+.cashoff-welcome-secondary {
+  min-height: 44px;
+
+  margin-top: 9px;
+
+  border:
+    1.5px solid #0f1b5e;
+
+  background: #ffffff;
+
+  color: #0f1b5e;
+
+  font-size: 13px;
+}
+
+
+.cashoff-welcome-secondary:hover {
+  background:
+    rgba(15, 27, 94, .04);
+}
+
+
+@keyframes cashoff-backdrop-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+
+@keyframes cashoff-modal-in {
+  from {
+    opacity: 0;
+
+    transform:
+      translateY(10px)
+      scale(.985);
+  }
+
+  to {
+    opacity: 1;
+
+    transform:
+      translateY(0)
+      scale(1);
+  }
+}
+
+
+@media (max-width: 520px) {
+
+  .cashoff-welcome-backdrop {
+    align-items: end;
+    padding: 10px;
+  }
+
+
+  .cashoff-welcome-modal {
+    width: 100%;
+
+    padding:
+      22px 20px 18px;
+
+    border-radius: 20px;
+  }
+
+
+  .cashoff-welcome-brand {
+    margin-bottom: 17px;
+  }
+
+
+  .cashoff-welcome-modal h2 {
+    font-size: 1.28rem;
+  }
+
+
+  .cashoff-welcome-amount strong {
+    font-size: 38px;
+  }
+
+
+  .cashoff-welcome-spins {
+    flex-wrap: wrap;
+  }
+}
+
+/* ==========================================================
+   CASH-OFF RECOMMENDATIONS
+   Compact stacked cards with 3D depth and fly-to-cart.
+   ========================================================== */
+
+.products-page .cashoff-stack-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(10, 19, 69, 0.5);
+  backdrop-filter: blur(10px);
+}
+
+.products-page .cashoff-stack-modal {
+  position: relative;
+  width: min(390px, 100%);
+  padding: 18px 0 6px;
+}
+
+.products-page .cashoff-stack-close {
+  position: absolute;
+  top: -4px;
+  right: 0;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border: 1px solid rgba(214, 220, 233, 0.96);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.97);
+  color: #6d7486;
+  cursor: pointer;
+  box-shadow:
+    0 12px 28px rgba(7, 18, 49, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  transition:
+    color 0.2s ease,
+    border-color 0.2s ease,
+    transform 0.2s ease;
+}
+
+.products-page .cashoff-stack-close:hover:not(:disabled) {
+  color: #0f1b5e;
+  border-color: #0f1b5e;
+  transform: translateY(-1px);
+}
+
+.products-page .cashoff-stack-deck {
+  position: relative;
+  min-height: 500px;
+  perspective: 1100px;
+}
+
+.products-page .cashoff-stack-card {
+  position: absolute;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  outline: 1px solid rgba(245, 168, 0, 0.22);
+  outline-offset: -2px;
+  border-radius: 30px;
+  text-align: left;
+  cursor: pointer;
+  transform-style: preserve-3d;
+  backface-visibility: hidden;
+  transition:
+    top 0.46s cubic-bezier(0.22, 1, 0.36, 1),
+    right 0.46s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.46s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.46s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.3s ease,
+    box-shadow 0.38s ease;
+}
+
+.products-page .cashoff-stack-card.is-front {
+  top: 32px;
+  right: 42px;
+  width: calc(100% - 42px);
+  height: 468px;
+  background: linear-gradient(
+    165deg,
+    #16225c 0%,
+    #0f1b5e 56%,
+    #09123e 100%
+  );
+  box-shadow:
+    0 34px 70px rgba(5, 12, 39, 0.38),
+    0 14px 30px rgba(15, 27, 94, 0.34),
+    0 2px 2px rgba(255, 255, 255, 0.16) inset,
+    0 -2px 4px rgba(0, 0, 0, 0.18) inset;
+  transform:
+    rotateX(0.5deg)
+    rotateY(-1.2deg)
+    translateZ(18px);
+}
+
+.products-page .cashoff-stack-card.is-front:hover:not(:disabled) {
+  transform:
+    rotateY(-0.5deg)
+    translateZ(28px)
+    translateY(-3px);
+  box-shadow:
+    0 44px 84px rgba(5, 12, 39, 0.42),
+    0 18px 34px rgba(15, 27, 94, 0.36),
+    0 2px 2px rgba(255, 255, 255, 0.18) inset;
+}
+
+.products-page .cashoff-stack-card.is-back {
+  top: 0;
+  right: 0;
+  width: 300px;
+  height: 438px;
+  opacity: 0.94;
+  background: linear-gradient(
+    165deg,
+    #213075 0%,
+    #121e61 60%,
+    #0a1345 100%
+  );
+  box-shadow:
+    0 22px 48px rgba(5, 12, 39, 0.3),
+    0 7px 18px rgba(15, 27, 94, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.15);
+  transform:
+    scale(0.96)
+    rotateY(2deg)
+    translateZ(-10px);
+}
+
+.products-page .cashoff-stack-card.is-back:hover:not(:disabled) {
+  opacity: 1;
+  transform:
+    scale(0.975)
+    rotateY(1deg)
+    translateZ(-4px);
+}
+
+.products-page .cashoff-stack-card.is-sending {
+  pointer-events: none;
+}
+
+.products-page .cashoff-stack-image-shell {
+  position: relative;
+  height: 300px;
+  margin: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.84);
+  border-radius: 24px;
+  background: linear-gradient(
+    180deg,
+    #f9faff 0%,
+    #edf0f7 100%
+  );
+  box-shadow:
+    0 12px 24px rgba(5, 12, 39, 0.17),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -1px 0 rgba(40, 53, 95, 0.08);
+}
+
+.products-page .cashoff-stack-image {
+  object-fit: contain;
+  padding: 8px;
+}
+
+.products-page .cashoff-stack-image-placeholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #98a3c5;
+}
+
+.products-page .cashoff-stack-content {
+  padding: 0 18px 14px;
+}
+
+.products-page .cashoff-stack-microcopy {
+  margin: 0 0 6px;
+  color: #ccd4f5;
+  font-size: 0.7rem;
+  line-height: 1.4;
+}
+
+.products-page .cashoff-stack-name {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: #ffffff;
+  font-size: 1.5rem;
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.products-page .cashoff-stack-price-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 9px;
+}
+
+.products-page .cashoff-stack-price-row strong {
+  color: #ffffff;
+  font-size: 1.88rem;
+  line-height: 1;
+  letter-spacing: -0.045em;
+}
+
+.products-page .cashoff-stack-price-row > span:not(.cashoff-stack-cart-icon) {
+  color: rgba(255, 255, 255, 0.48);
+  font-size: 0.78rem;
+  text-decoration: line-through;
+}
+
+.products-page .cashoff-stack-cart-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  margin-left: auto;
+  border-radius: 14px;
+  background: #f5a800;
+  color: #0a1345;
+  box-shadow:
+    0 8px 18px rgba(245, 168, 0, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.38);
+}
+
+@media (max-width: 480px) {
+  .products-page .cashoff-stack-modal {
+    width: min(340px, 100%);
+  }
+
+  .products-page .cashoff-stack-deck {
+    min-height: 444px;
+  }
+
+  .products-page .cashoff-stack-card.is-front {
+    top: 24px;
+    right: 28px;
+    width: calc(100% - 28px);
+    height: 420px;
+    border-radius: 26px;
+  }
+
+  .products-page .cashoff-stack-card.is-back {
+    width: 260px;
+    height: 392px;
+    border-radius: 26px;
+  }
+
+  .products-page .cashoff-stack-image-shell {
+    height: 255px;
+    margin: 10px;
+    border-radius: 20px;
+  }
+
+  .products-page .cashoff-stack-content {
+    padding: 0 15px 12px;
+  }
+
+  .products-page .cashoff-stack-name {
+    font-size: 1.3rem;
+  }
+
+  .products-page .cashoff-stack-price-row strong {
+    font-size: 1.65rem;
+  }
+
+  .products-page .cashoff-stack-cart-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+  }
+}
+
+/* Three-card Cash-Off stack depth. */
+.products-page .cashoff-stack-card.is-back-1 {
+  top: 0;
+  right: 0;
+  width: 300px;
+  height: 438px;
+  opacity: 0.94;
+  transform:
+    scale(0.96)
+    rotateY(2deg)
+    translateZ(-10px);
+}
+
+.products-page .cashoff-stack-card.is-back-2 {
+  top: -20px;
+  right: -18px;
+  width: 282px;
+  height: 414px;
+  opacity: 0.76;
+  transform:
+    scale(0.91)
+    rotateY(3deg)
+    translateZ(-24px);
+  box-shadow:
+    0 16px 34px rgba(5, 12, 39, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.products-page .cashoff-stack-card.is-back-2:hover:not(:disabled) {
+  opacity: 0.88;
+  transform:
+    scale(0.925)
+    rotateY(2deg)
+    translateZ(-18px);
+}
+
+@media (max-width: 480px) {
+  .products-page .cashoff-stack-card.is-back-1 {
+    width: 260px;
+    height: 392px;
+  }
+
+  .products-page .cashoff-stack-card.is-back-2 {
+    top: -16px;
+    right: -12px;
+    width: 244px;
+    height: 370px;
+  }
+}
+
+/* ==========================================================
+   CASH-OFF THREE-CARD ROTATING CAROUSEL
+   Centre card is active; left/right cards are previews.
+   ========================================================== */
+
+.products-page .cashoff-stack-modal {
+  width: min(520px, calc(100vw - 24px));
+  padding: 18px 0 6px;
+}
+
+.products-page .cashoff-stack-deck {
+  min-height: 520px;
+  perspective: 1200px;
+  perspective-origin: 50% 45%;
+}
+
+.products-page .cashoff-stack-card {
+  transition:
+    top 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+    left 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+    right 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.32s ease,
+    box-shadow 0.4s ease,
+    filter 0.32s ease;
+}
+
+/* Active product: always centred and dominant. */
+.products-page .cashoff-stack-card.is-front {
+  top: 34px;
+  left: 50%;
+  right: auto;
+  width: 330px;
+  height: 468px;
+  opacity: 1;
+  filter: none;
+  transform:
+    translateX(-50%)
+    rotateX(0.4deg)
+    rotateY(0deg)
+    translateZ(28px);
+  box-shadow:
+    0 38px 76px rgba(5, 12, 39, 0.42),
+    0 16px 34px rgba(15, 27, 94, 0.32),
+    0 2px 2px rgba(255, 255, 255, 0.16) inset,
+    0 -2px 4px rgba(0, 0, 0, 0.18) inset;
+}
+
+.products-page .cashoff-stack-card.is-front:hover:not(:disabled) {
+  transform:
+    translateX(-50%)
+    translateY(-4px)
+    rotateX(0.2deg)
+    rotateY(0deg)
+    translateZ(38px);
+  box-shadow:
+    0 46px 88px rgba(5, 12, 39, 0.46),
+    0 20px 38px rgba(15, 27, 94, 0.34),
+    0 2px 2px rgba(255, 255, 255, 0.18) inset;
+}
+
+/* First preview: left side. */
+.products-page .cashoff-stack-card.is-back-1 {
+  top: 58px;
+  left: 4px;
+  right: auto;
+  width: 282px;
+  height: 420px;
+  opacity: 0.86;
+  filter: saturate(0.92) brightness(0.92);
+  transform:
+    scale(0.92)
+    rotateZ(-5deg)
+    rotateY(8deg)
+    translateZ(-22px);
+  transform-origin: 58% 50%;
+  box-shadow:
+    -10px 22px 42px rgba(5, 12, 39, 0.24),
+    0 8px 18px rgba(15, 27, 94, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.13);
+}
+
+/* Second preview: right side. */
+.products-page .cashoff-stack-card.is-back-2 {
+  top: 58px;
+  left: auto;
+  right: 4px;
+  width: 282px;
+  height: 420px;
+  opacity: 0.86;
+  filter: saturate(0.92) brightness(0.92);
+  transform:
+    scale(0.92)
+    rotateZ(5deg)
+    rotateY(-8deg)
+    translateZ(-24px);
+  transform-origin: 42% 50%;
+  box-shadow:
+    10px 22px 42px rgba(5, 12, 39, 0.24),
+    0 8px 18px rgba(15, 27, 94, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.13);
+}
+
+.products-page .cashoff-stack-card.is-back-1:hover:not(:disabled) {
+  opacity: 0.96;
+  filter: saturate(1) brightness(0.98);
+  transform:
+    scale(0.94)
+    translateX(-5px)
+    rotateZ(-3deg)
+    rotateY(5deg)
+    translateZ(-10px);
+}
+
+.products-page .cashoff-stack-card.is-back-2:hover:not(:disabled) {
+  opacity: 0.96;
+  filter: saturate(1) brightness(0.98);
+  transform:
+    scale(0.94)
+    translateX(5px)
+    rotateZ(3deg)
+    rotateY(-5deg)
+    translateZ(-10px);
+}
+
+/* Side cards are previews: keep their image visually compact. */
+.products-page .cashoff-stack-card.is-back-1 .cashoff-stack-image-shell,
+.products-page .cashoff-stack-card.is-back-2 .cashoff-stack-image-shell {
+  height: 270px;
+}
+
+/* Give the close control room outside the rotating card edges. */
+.products-page .cashoff-stack-close {
+  top: -2px;
+  right: 4px;
+  z-index: 20;
+}
+
+/* Once only two products remain, keep one centred and one readable at the side. */
+.products-page .cashoff-stack-deck > .cashoff-stack-card:nth-child(2):last-child.is-back-1 {
+  left: auto;
+  right: 12px;
+  transform:
+    scale(0.93)
+    rotateZ(4deg)
+    rotateY(-6deg)
+    translateZ(-18px);
+  transform-origin: 42% 50%;
+}
+
+/* Mobile keeps the left / centre / right idea without becoming oversized. */
+@media (max-width: 560px) {
+  .products-page .cashoff-stack-modal {
+    width: min(360px, calc(100vw - 18px));
+    padding-top: 18px;
+  }
+
+  .products-page .cashoff-stack-deck {
+    min-height: 468px;
+  }
+
+  .products-page .cashoff-stack-card.is-front {
+    top: 34px;
+    left: 50%;
+    right: auto;
+    width: 286px;
+    height: 420px;
+    border-radius: 26px;
+    transform:
+      translateX(-50%)
+      translateZ(28px);
+  }
+
+  .products-page .cashoff-stack-card.is-front:hover:not(:disabled) {
+    transform:
+      translateX(-50%)
+      translateY(-3px)
+      translateZ(34px);
+  }
+
+  .products-page .cashoff-stack-card.is-back-1,
+  .products-page .cashoff-stack-card.is-back-2 {
+    top: 58px;
+    width: 248px;
+    height: 382px;
+    border-radius: 25px;
+  }
+
+  .products-page .cashoff-stack-card.is-back-1 {
+    left: -10px;
+    right: auto;
+    transform:
+      scale(0.91)
+      rotateZ(-5deg)
+      rotateY(7deg)
+      translateZ(-20px);
+  }
+
+  .products-page .cashoff-stack-card.is-back-2 {
+    left: auto;
+    right: -10px;
+    transform:
+      scale(0.91)
+      rotateZ(5deg)
+      rotateY(-7deg)
+      translateZ(-22px);
+  }
+
+  .products-page .cashoff-stack-card.is-back-1:hover:not(:disabled) {
+    transform:
+      scale(0.93)
+      translateX(-3px)
+      rotateZ(-3deg)
+      rotateY(4deg)
+      translateZ(-10px);
+  }
+
+  .products-page .cashoff-stack-card.is-back-2:hover:not(:disabled) {
+    transform:
+      scale(0.93)
+      translateX(3px)
+      rotateZ(3deg)
+      rotateY(-4deg)
+      translateZ(-10px);
+  }
+
+  .products-page .cashoff-stack-card.is-back-1 .cashoff-stack-image-shell,
+  .products-page .cashoff-stack-card.is-back-2 .cashoff-stack-image-shell {
+    height: 238px;
+  }
+
+  .products-page .cashoff-stack-deck > .cashoff-stack-card:nth-child(2):last-child.is-back-1 {
+    left: auto;
+    right: -4px;
+    transform:
+      scale(0.92)
+      rotateZ(4deg)
+      rotateY(-5deg)
+      translateZ(-16px);
+  }
+
+  .products-page .cashoff-stack-close {
+    right: 0;
+  }
+}

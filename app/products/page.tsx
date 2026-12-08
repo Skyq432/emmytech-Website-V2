@@ -8,6 +8,8 @@ import "./products.css";
 import "./cart-polish.css";
 import "./wheel-overlay-polish.css";
 import SpinSaveOverlay from "./SpinSaveOverlay";
+import CashOffWelcomeModal from "./CashOffWelcomeModal";
+import CashOffRecommendations from "./CashOffRecommendations";
 import {
   ShoppingCart,
   Search,
@@ -38,14 +40,11 @@ import CTA from "@/components/CTA";
 import { brand } from "@/lib/site-data";
 import {
   trackingSupabase as supabase,
-  registerVisitor,
   trackAddToCart,
-  trackPageViewed,
   trackProductQuickView,
   trackProductShared,
   trackProductView,
   trackRemoveFromCart,
-  trackWebsiteVisited,
   trackWhatsAppPurchaseClicked,
   createFullWheelUrl,
   getVisitorId,
@@ -54,9 +53,13 @@ import {
   trackCashOffProductSelected,
   trackFullWheelOpened,
   trackReturnedFromFullWheel,
+  trackWebsiteEvent,
 } from "@/lib/tracking";
 
-async function callWheelApi<T>(operation: "bootstrap" | "state" | "spin", params: Record<string, unknown>) {
+async function callWheelApi<T>(
+  operation: "bootstrap" | "state" | "spin" | "sms_handoff",
+  params: Record<string, unknown>,
+) {
   const response = await fetch("/api/wheel", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -139,6 +142,8 @@ const PAGE_SIZE = 12;
 const CASH_OFF_SELECTION_KEY = "emmy_cash_off_product";
 const WHEEL_SESSION_KEY = "emmy_wheel_session";
 const REWARD_PROFILE_KEY = "emmy_reward_profile_connected";
+const SMS_RETURN_SESSION_KEY = "emmy_sms_cashoff_return";
+const RECOMMENDATION_DISMISSED_KEY = "emmy_cashoff_recommendations_dismissed";
 
 interface CashChallengeState {
   id?: string;
@@ -165,6 +170,22 @@ interface WheelState {
   spin_player?: { spins_remaining?: number; wallet_balance?: number; last_prize_won?: string; cashout_target?: number; spin_sequence_step?: number; cashout_eligible?: boolean };
   active_prizes?: Array<{ id?: string; label?: string; monetary_value?: number }>;
   awarded_prizes?: Array<{ id?: string; prize_label?: string; result_label?: string; status?: string; created_at?: string }>;
+}
+
+interface SmsWelcomeState {
+  firstName: string;
+  cashOffBalance: number;
+  spinsRemaining: number;
+  lastSpinDate: string | null;
+}
+
+interface RecommendationConfig {
+  enabled: boolean;
+  eyebrow: string;
+  headline: string;
+  bodyText: string;
+  products: Product[];
+  updatedAt: string | null;
 }
 
 interface WheelSpinResult {
@@ -932,6 +953,19 @@ export default function ProductsPage() {
   const [spinError, setSpinError] = useState<string | null>(null);
   const [wheelOpen, setWheelOpen] = useState(false);
   const [wheelState, setWheelState] = useState<WheelState | null>(null);
+
+  const [smsWelcome, setSmsWelcome] =
+    useState<SmsWelcomeState | null>(null);
+
+  const [recommendationEligible, setRecommendationEligible] =
+    useState(false);
+  const [recommendationDismissed, setRecommendationDismissed] =
+    useState(false);
+  const [recommendationReady, setRecommendationReady] =
+    useState(false);
+  const [recommendationConfig, setRecommendationConfig] =
+    useState<RecommendationConfig | null>(null);
+
   const [wheelLoading, setWheelLoading] = useState(false);
   const [wheelSpinning, setWheelSpinning] = useState(false);
   const [wheelSpinResult, setWheelSpinResult] = useState<WheelSpinResult | null>(null);
@@ -946,6 +980,7 @@ export default function ProductsPage() {
   const galleryCache = useRef<Map<string, GalleryCacheEntry>>(new Map());
   const galleryRequestSequence = useRef(0);
   const requestSequence = useRef(0);
+  const recommendationShownRef = useRef(false);
 
   const [controlBarVisible, setControlBarVisible] = useState(true);
   const lastScrollY = useRef(0);
@@ -984,19 +1019,273 @@ export default function ProductsPage() {
   }, [refreshWheelState]);
 
   useEffect(() => {
-    setRewardProfileReady(window.localStorage.getItem(REWARD_PROFILE_KEY) === "1");
-    const stored = window.localStorage.getItem(CASH_OFF_SELECTION_KEY);
-    if (stored) setSelectedCashOffProductId(stored);
-    void ensureWheelState().catch((error) => console.warn("Wheel preload failed.", error));
+    setRewardProfileReady(
+      window.localStorage.getItem(REWARD_PROFILE_KEY) === "1",
+    );
+
+    setRecommendationEligible(
+      window.sessionStorage.getItem(
+        SMS_RETURN_SESSION_KEY,
+      ) === "1",
+    );
+
+    setRecommendationDismissed(
+      window.sessionStorage.getItem(
+        RECOMMENDATION_DISMISSED_KEY,
+      ) === "1",
+    );
+
+    const stored =
+      window.localStorage.getItem(CASH_OFF_SELECTION_KEY);
+
+    if (stored) {
+      setSelectedCashOffProductId(stored);
+    }
+
+    const prepareRewardSession = async () => {
+      const params =
+        new URLSearchParams(window.location.search);
+
+      const smsHandoff =
+        params.get("sms_handoff");
+
+      if (smsHandoff) {
+        setSpinError(null);
+
+        try {
+          const visitorId =
+            getVisitorId();
+
+          if (!visitorId) {
+            throw new Error(
+              "We could not identify this browser.",
+            );
+          }
+
+          const data =
+            await callWheelApi<{
+              wheel_session_token: string;
+              state: WheelState;
+              first_name?: string;
+              campaign_name?: string;
+              sms_recipient_id?: string;
+              last_spin_at?: string | null;
+            }>(
+              "sms_handoff",
+              {
+                p_handoff_token: smsHandoff,
+                p_visitor_id: visitorId,
+              },
+            );
+
+          if (
+            !data?.wheel_session_token ||
+            !data?.state
+          ) {
+            throw new Error(
+              "Your Cash-Off account could not be connected.",
+            );
+          }
+
+          window.localStorage.setItem(
+            WHEEL_SESSION_KEY,
+            data.wheel_session_token,
+          );
+
+          window.localStorage.setItem(
+            REWARD_PROFILE_KEY,
+            "1",
+          );
+
+          setWheelState(data.state);
+          setRewardProfileReady(true);
+
+          const returnedCashOff =
+            Number(
+              data.state.cash_off_balance ||
+              0,
+            );
+
+          const returnedSpins =
+            Number(
+              data.state.spin_player
+                ?.spins_remaining ||
+              0,
+            );
+
+          setSmsWelcome({
+            firstName:
+              data.first_name?.trim() ||
+              "there",
+
+            cashOffBalance:
+              returnedCashOff,
+
+            spinsRemaining:
+              returnedSpins,
+
+            lastSpinDate:
+              data.last_spin_at ||
+              null,
+          });
+
+          if (returnedCashOff > 0) {
+            window.sessionStorage.setItem(
+              SMS_RETURN_SESSION_KEY,
+              "1",
+            );
+
+            window.sessionStorage.removeItem(
+              RECOMMENDATION_DISMISSED_KEY,
+            );
+
+            recommendationShownRef.current =
+              false;
+
+            setRecommendationEligible(
+              true,
+            );
+
+            setRecommendationDismissed(
+              false,
+            );
+          }
+
+          void trackWebsiteEvent(
+            "sms_returned",
+            {
+              metadata: {
+                campaign_name:
+                  data.campaign_name ||
+                  null,
+
+                sms_recipient_id:
+                  data.sms_recipient_id ||
+                  null,
+
+                cash_off_balance:
+                  returnedCashOff,
+
+                spins_remaining:
+                  returnedSpins,
+              },
+            },
+          );
+
+          void trackWebsiteEvent(
+            "welcome_modal_shown",
+            {
+              metadata: {
+                cash_off_balance:
+                  returnedCashOff,
+
+                spins_remaining:
+                  returnedSpins,
+
+                has_last_spin_date:
+                  Boolean(
+                    data.last_spin_at,
+                  ),
+              },
+            },
+          );
+
+          params.delete("sms_handoff");
+          params.delete("source");
+
+          const nextQuery =
+            params.toString();
+
+          const cleanUrl =
+            `${window.location.pathname}${
+              nextQuery
+                ? `?${nextQuery}`
+                : ""
+            }${window.location.hash}`;
+
+          window.history.replaceState(
+            {},
+            "",
+            cleanUrl,
+          );
+        }
+
+        catch (error) {
+          console.error(
+            "SMS Cash-Off handoff failed:",
+            error,
+          );
+
+          setSpinError(
+            error instanceof Error
+              ? error.message
+              : "Your Cash-Off account could not be connected.",
+          );
+        }
+
+        return;
+      }
+
+      try {
+        await ensureWheelState();
+      }
+
+      catch (error) {
+        console.warn(
+          "Wheel preload failed.",
+          error,
+        );
+      }
+    };
+
+    void prepareRewardSession();
+
     const onVisible = () => {
-      if (document.visibilityState !== "visible" || !window.sessionStorage.getItem("emmy_full_wheel_open")) return;
-      window.sessionStorage.removeItem("emmy_full_wheel_open");
-      void refreshWheelState().catch((error) => console.warn("Wheel return refresh failed.", error));
+      if (
+        document.visibilityState !== "visible" ||
+        !window.sessionStorage.getItem(
+          "emmy_full_wheel_open",
+        )
+      ) {
+        return;
+      }
+
+      window.sessionStorage.removeItem(
+        "emmy_full_wheel_open",
+      );
+
+      void refreshWheelState().catch(
+        (error) =>
+          console.warn(
+            "Wheel return refresh failed.",
+            error,
+          ),
+      );
+
       void trackReturnedFromFullWheel();
     };
-    document.addEventListener("visibilitychange", onVisible);
-    window.addEventListener("focus", onVisible);
-    return () => { document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("focus", onVisible); };
+
+    document.addEventListener(
+      "visibilitychange",
+      onVisible,
+    );
+
+    window.addEventListener(
+      "focus",
+      onVisible,
+    );
+
+    return () => {
+      document.removeEventListener(
+        "visibilitychange",
+        onVisible,
+      );
+
+      window.removeEventListener(
+        "focus",
+        onVisible,
+      );
+    };
   }, [ensureWheelState, refreshWheelState]);
 
   const registerRewardProfile = useCallback(async (profile: { fullName: string; phone: string; email: string }) => {
@@ -1066,9 +1355,57 @@ export default function ProductsPage() {
   }, []);
 
   useEffect(() => {
-    const timeout = window.setTimeout(() => setDebouncedSearch(searchQuery.trim()), 350);
-    return () => window.clearTimeout(timeout);
+    const timeout =
+      window.setTimeout(
+        () =>
+          setDebouncedSearch(
+            searchQuery.trim(),
+          ),
+        350,
+      );
+
+    return () =>
+      window.clearTimeout(
+        timeout,
+      );
   }, [searchQuery]);
+
+
+  useEffect(() => {
+    const [
+      minimum,
+      maximum,
+    ] = priceRange;
+
+    if (
+      minimum === 0 &&
+      maximum === 10000000
+    ) {
+      return;
+    }
+
+    const timeout =
+      window.setTimeout(
+        () => {
+          void trackWebsiteEvent(
+            "price_filter_changed",
+            {
+              metadata: {
+                minimum,
+                maximum,
+              },
+            },
+          );
+        },
+        600,
+      );
+
+    return () =>
+      window.clearTimeout(
+        timeout,
+      );
+  }, [priceRange]);
+
 
   useEffect(() => {
     const fetchCategories = async () => {
@@ -1091,24 +1428,111 @@ export default function ProductsPage() {
     void fetchCategories();
   }, []);
 
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const referralCode =
-      params.get("ref") ||
-      params.get("code") ||
-      params.get("ambassador") ||
-      localStorage.getItem("emmy_referral_code");
 
-    if (referralCode) {
-      localStorage.setItem("emmy_referral_code", referralCode);
+  useEffect(() => {
+    if (
+      !recommendationEligible ||
+      recommendationDismissed
+    ) {
+      return;
     }
 
-    void registerVisitor(referralCode).then((visitorId) => {
-      if (!visitorId) return;
-      void trackWebsiteVisited();
-      void trackPageViewed();
-    });
-  }, []);
+    let cancelled =
+      false;
+
+    const loadRecommendations =
+      async () => {
+        const {
+          data,
+          error,
+        } =
+          await supabase.rpc(
+            "get_cashoff_recommendations",
+          );
+
+        if (cancelled) {
+          return;
+        }
+
+        if (error) {
+          console.warn(
+            "Cash-Off recommendations could not be loaded.",
+            error,
+          );
+          return;
+        }
+
+        const payload =
+          data as {
+            enabled?: boolean;
+            eyebrow?: string;
+            headline?: string;
+            body_text?: string;
+            updated_at?: string | null;
+            products?: any[];
+          } | null;
+
+        if (
+          !payload?.enabled ||
+          !Array.isArray(
+            payload.products,
+          ) ||
+          payload.products.length !== 3
+        ) {
+          setRecommendationConfig(
+            null,
+          );
+          return;
+        }
+
+        const mappedProducts =
+          payload.products.map(
+            mapProduct,
+          );
+
+        if (
+          mappedProducts.length !==
+          3
+        ) {
+          return;
+        }
+
+        setRecommendationConfig({
+          enabled:
+            true,
+
+          eyebrow:
+            payload.eyebrow ||
+            "For your Cash-Off",
+
+          headline:
+            payload.headline ||
+            "Three products worth a look",
+
+          bodyText:
+            payload.body_text ||
+            "Here are three options you can explore with your saved Cash-Off.",
+
+          products:
+            mappedProducts,
+
+          updatedAt:
+            payload.updated_at ||
+            null,
+        });
+      };
+
+    void loadRecommendations();
+
+    return () => {
+      cancelled =
+        true;
+    };
+  }, [
+    recommendationDismissed,
+    recommendationEligible,
+  ]);
+
 
   const fetchProducts = useCallback(async (append = false) => {
     const requestId = ++requestSequence.current;
@@ -1152,7 +1576,26 @@ export default function ProductsPage() {
       });
       const total = count || 0;
       setTotalProducts(total);
-      setHasMore(from + mapped.length < total);
+      setHasMore(
+        from + mapped.length <
+        total,
+      );
+
+      if (
+        !append &&
+        debouncedSearch
+      ) {
+        void trackWebsiteEvent(
+          "search_performed",
+          {
+            searchQuery:
+              debouncedSearch,
+
+            resultsCount:
+              total,
+          },
+        );
+      }
     } catch (err: any) {
       if (requestId !== requestSequence.current) return;
       setError(err.message || "Failed to load products");
@@ -1185,7 +1628,21 @@ export default function ProductsPage() {
       return [...prev, { ...product, quantity: 1 }];
     });
 
-    trackAddToCart(product.id, 1);
+    void trackAddToCart(
+      product.id,
+      1,
+    );
+
+    void trackWebsiteEvent(
+      "cart_opened",
+      {
+        metadata: {
+          source:
+            "add_to_cart",
+        },
+      },
+    );
+
     setIsCartOpen(true);
   }, []);
 
@@ -1202,8 +1659,35 @@ export default function ProductsPage() {
 
       setCart((prev) =>
         prev.map((item) => {
-          if (item.id !== id) return item;
-          return { ...item, quantity: Math.min(qty, item.stock || qty) };
+          if (
+            item.id !== id
+          ) {
+            return item;
+          }
+
+          const nextQuantity =
+            Math.min(
+              qty,
+              item.stock ||
+              qty,
+            );
+
+          void trackWebsiteEvent(
+            "cart_quantity_changed",
+            {
+              productId:
+                item.id,
+
+              quantity:
+                nextQuantity,
+            },
+          );
+
+          return {
+            ...item,
+            quantity:
+              nextQuantity,
+          };
         })
       );
     },
@@ -1282,6 +1766,110 @@ export default function ProductsPage() {
     [openProductModal],
   );
 
+  const openRecommendedProduct =
+    useCallback(
+      (
+        product: Product,
+      ) => {
+        if (
+          product.stock === 0
+        ) {
+          return;
+        }
+
+        const existing =
+          cart.find(
+            (
+              item,
+            ) =>
+              item.id ===
+              product.id,
+          );
+
+        if (
+          existing &&
+          existing.quantity >=
+            product.stock
+        ) {
+          return;
+        }
+
+        setCart(
+          (
+            current,
+          ) => {
+            const currentItem =
+              current.find(
+                (
+                  item,
+                ) =>
+                  item.id ===
+                  product.id,
+              );
+
+            if (currentItem) {
+              return current.map(
+                (
+                  item,
+                ) =>
+                  item.id ===
+                  product.id
+                    ? {
+                        ...item,
+                        quantity:
+                          item.quantity +
+                          1,
+                      }
+                    : item,
+              );
+            }
+
+            return [
+              ...current,
+              {
+                ...product,
+                quantity:
+                  1,
+              },
+            ];
+          },
+        );
+
+        void trackAddToCart(
+          product.id,
+          1,
+        );
+
+        void trackWebsiteEvent(
+          "recommendation_clicked",
+          {
+            productId:
+              product.id,
+
+            metadata: {
+              placement:
+                "products_top",
+
+              action:
+                "added_to_cart",
+
+              cash_off_balance:
+                Number(
+                  wheelState
+                    ?.cash_off_balance ||
+                  0,
+                ),
+            },
+          },
+        );
+      },
+      [
+        cart,
+        wheelState
+          ?.cash_off_balance,
+      ],
+    );
+
   const shareProduct = useCallback(async (product: Product) => {
     const url = `${window.location.origin}${window.location.pathname}?product=${product.id}`;
     try {
@@ -1293,16 +1881,120 @@ export default function ProductsPage() {
     }
   }, []);
 
-  const trackCartWhatsApp = useCallback((items: CartItem[]) => {
-    items.forEach((item) => void trackWhatsAppPurchaseClicked(item.id, item.quantity));
-  }, []);
+  const trackCartWhatsApp =
+    useCallback(
+      (
+        items:
+          CartItem[],
+      ) => {
 
-  const openSpinWheel = useCallback(async (product?: Product) => {
-    setSpinProductId(product?.id || null);
+        const totalUnits =
+          items.reduce(
+            (
+              sum,
+              item,
+            ) =>
+              sum +
+              item.quantity,
+            0,
+          );
+
+        const subtotal =
+          items.reduce(
+            (
+              sum,
+              item,
+            ) =>
+              sum +
+              (
+                item.price *
+                item.quantity
+              ),
+            0,
+          );
+
+        void trackWebsiteEvent(
+          "checkout_started",
+          {
+            quantity:
+              Math.max(
+                1,
+                totalUnits,
+              ),
+
+            metadata: {
+              product_count:
+                items.length,
+
+              total_units:
+                totalUnits,
+
+              subtotal,
+
+              cash_off_selected:
+                Boolean(
+                  selectedCashOffProductId,
+                ),
+
+              cash_off_balance:
+                Number(
+                  wheelState
+                    ?.cash_off_balance ||
+                  0,
+                ),
+            },
+          },
+        );
+
+        items.forEach(
+          (
+            item,
+          ) =>
+            void trackWhatsAppPurchaseClicked(
+              item.id,
+              item.quantity,
+            ),
+        );
+
+      },
+      [
+        selectedCashOffProductId,
+        wheelState
+          ?.cash_off_balance,
+      ],
+    );
+
+  const openSpinWheel =
+    useCallback(
+      async (
+        product?: Product,
+        source =
+          "store_launcher",
+      ) => {
+
+    setSpinProductId(
+      product?.id ||
+      null,
+    );
+
     setSpinError(null);
     setWheelSpinResult(null);
     setWheelSpinTarget(null);
     setWheelOpen(true);
+
+    void trackWebsiteEvent(
+      "spin_save_opened",
+      {
+        productId:
+          product?.id ||
+          null,
+
+        metadata: {
+          source,
+        },
+      },
+    );
+
     setWheelLoading(true);
     try {
       await ensureWheelState();
@@ -1313,7 +2005,11 @@ export default function ProductsPage() {
       setWheelLoading(false);
       setSpinProductId(null);
     }
-  }, [ensureWheelState]);
+      },
+      [
+        ensureWheelState,
+      ],
+    );
 
   const spinNativeWheel = useCallback(async () => {
     const token = window.localStorage.getItem(WHEEL_SESSION_KEY);
@@ -1327,8 +2023,64 @@ export default function ProductsPage() {
       const nextResult = (data?.result || null) as WheelSpinResult | null;
       setWheelSpinTarget(nextResult);
       await new Promise((resolve) => window.setTimeout(resolve, window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 350 : 6000));
-      setWheelState((data?.state || data) as WheelState);
-      setWheelSpinResult(nextResult);
+      const nextState =
+        (
+          data?.state ||
+          data
+        ) as WheelState;
+
+      setWheelState(
+        nextState,
+      );
+
+      setWheelSpinResult(
+        nextResult,
+      );
+
+      void trackWebsiteEvent(
+        "spin_completed",
+        {
+          metadata: {
+            result_label:
+              nextResult?.label ||
+              null,
+
+            result_type:
+              nextResult
+                ?.result_type ||
+              null,
+
+            cash_amount:
+              Number(
+                nextResult
+                  ?.cash_amount ||
+                0,
+              ),
+
+            cash_off_amount:
+              Number(
+                nextResult
+                  ?.cash_off_amount ||
+                0,
+              ),
+
+            cash_off_after:
+              Number(
+                nextState
+                  ?.cash_off_balance ||
+                0,
+              ),
+
+            spins_remaining:
+              Number(
+                nextState
+                  ?.spin_player
+                  ?.spins_remaining ||
+                0,
+              ),
+          },
+        },
+      );
     } catch (error) {
       setSpinError(error instanceof Error ? error.message : "The spin could not be completed. Please retry.");
     } finally { setWheelSpinning(false); }
@@ -1339,10 +2091,26 @@ export default function ProductsPage() {
     window.requestAnimationFrame(() => wheelLauncherRef.current?.focus());
   }, []);
 
-  const viewCartFromWheel = useCallback(() => {
-    setWheelOpen(false);
-    setIsCartOpen(true);
-  }, []);
+  const viewCartFromWheel =
+    useCallback(
+      () => {
+
+        void trackWebsiteEvent(
+          "cart_opened",
+          {
+            metadata: {
+              source:
+                "spin_save",
+            },
+          },
+        );
+
+        setWheelOpen(false);
+        setIsCartOpen(true);
+
+      },
+      [],
+    );
 
   const openFullWheel = useCallback(async (source: "overlay" | "cart") => {
     setFullWheelBusy(true);
@@ -1405,6 +2173,103 @@ export default function ProductsPage() {
             ? `${launcherSpins} spin${launcherSpins === 1 ? "" : "s"} ready`
             : "Tap to play";
 
+  const showCashOffRecommendations =
+    Boolean(
+      recommendationConfig?.enabled &&
+      recommendationEligible &&
+      !recommendationDismissed &&
+      !smsWelcome &&
+      recommendationConfig.products.length === 3 &&
+      launcherCashOff > 0,
+    );
+
+  const recommendationSurfaceAvailable =
+    Boolean(
+      showCashOffRecommendations &&
+      !wheelOpen &&
+      !isCartOpen &&
+      !showQuickView
+    );
+
+  useEffect(() => {
+    if (
+      !recommendationSurfaceAvailable
+    ) {
+      setRecommendationReady(
+        false,
+      );
+
+      return;
+    }
+
+    setRecommendationReady(
+      false,
+    );
+
+    const timer =
+      window.setTimeout(
+        () => {
+          setRecommendationReady(
+            true,
+          );
+        },
+        4000,
+      );
+
+    return () => {
+      window.clearTimeout(
+        timer,
+      );
+    };
+  }, [
+    recommendationSurfaceAvailable,
+  ]);
+
+  useEffect(() => {
+    if (
+      !recommendationSurfaceAvailable ||
+      !recommendationReady ||
+      recommendationShownRef.current ||
+      !recommendationConfig
+    ) {
+      return;
+    }
+
+    recommendationShownRef.current =
+      true;
+
+    void trackWebsiteEvent(
+      "recommendation_shown",
+      {
+        metadata: {
+          placement:
+            "products_top",
+
+          product_ids:
+            recommendationConfig
+              .products
+              .map(
+                (product) =>
+                  product.id,
+              ),
+
+          cash_off_balance:
+            launcherCashOff,
+
+          config_updated_at:
+            recommendationConfig
+              .updatedAt,
+        },
+      },
+    );
+  }, [
+    launcherCashOff,
+    recommendationConfig,
+    recommendationReady,
+    recommendationSurfaceAvailable,
+  ]);
+
+
   return (
     <main className="products-page">
       <section className="products-hero">
@@ -1460,6 +2325,90 @@ export default function ProductsPage() {
         </div>
       </section>
 
+      <CashOffWelcomeModal
+        isOpen={
+          Boolean(
+            smsWelcome,
+          )
+        }
+
+        onClose={() => {
+          void trackWebsiteEvent(
+            "welcome_modal_dismissed",
+            {
+              metadata: {
+                method:
+                  "close",
+              },
+            },
+          );
+
+          setSmsWelcome(
+            null,
+          );
+        }}
+
+        userName={
+          smsWelcome
+            ?.firstName ||
+          ""
+        }
+
+        cashOffAmount={
+          smsWelcome
+            ?.cashOffBalance ||
+          0
+        }
+
+        lastSpinDate={
+          smsWelcome
+            ?.lastSpinDate ||
+          null
+        }
+
+        spinsRemaining={
+          smsWelcome
+            ?.spinsRemaining ||
+          0
+        }
+
+        onExploreProducts={() => {
+          void trackWebsiteEvent(
+            "welcome_explore_products",
+          );
+
+          setSmsWelcome(
+            null,
+          );
+        }}
+
+        onUseSpins={() => {
+          const spinsRemaining =
+            smsWelcome
+              ?.spinsRemaining ||
+            0;
+
+          void trackWebsiteEvent(
+            "welcome_use_spins",
+            {
+              metadata: {
+                spins_remaining:
+                  spinsRemaining,
+              },
+            },
+          );
+
+          setSmsWelcome(
+            null,
+          );
+
+          void openSpinWheel(
+            undefined,
+            "welcome_modal",
+          );
+        }}
+      />
+
       <div className={`sticky-control-bar ${controlBarVisible ? "visible" : "hidden"}`}>
         <div className="control-bar-inner section-shell">
           <div className="category-bar">
@@ -1467,7 +2416,24 @@ export default function ProductsPage() {
               <button
                 key={cat.id}
                 className={`category-pill ${activeCategory === cat.id ? "active" : ""}`}
-                onClick={() => setActiveCategory(cat.id)}
+                onClick={() => {
+                  setActiveCategory(
+                    cat.id,
+                  );
+
+                  void trackWebsiteEvent(
+                    "category_selected",
+                    {
+                      metadata: {
+                        category_id:
+                          cat.id,
+
+                        category_name:
+                          cat.name,
+                      },
+                    },
+                  );
+                }}
               >
                 {cat.icon}
                 <span>{cat.name}</span>
@@ -1477,7 +2443,27 @@ export default function ProductsPage() {
 
           <div className="bar-right-controls">
             {activeCategory !== "all" && (
-              <button className="filter-chip" onClick={() => setActiveCategory("all")}>
+              <button
+                className="filter-chip"
+                onClick={() => {
+                  setActiveCategory(
+                    "all",
+                  );
+
+                  void trackWebsiteEvent(
+                    "category_selected",
+                    {
+                      metadata: {
+                        category_id:
+                          "all",
+
+                        category_name:
+                          "All Products",
+                      },
+                    },
+                  );
+                }}
+              >
                 {categories.find((category) => category.id === activeCategory)?.name}
                 <X size={12} />
               </button>
@@ -1493,7 +2479,27 @@ export default function ProductsPage() {
             <span className="result-count">{totalProducts} items</span>
 
             <div className="sort-dropdown">
-              <select value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
+              <select
+                value={sortBy}
+                onChange={(event) => {
+                  const nextSort =
+                    event.target.value;
+
+                  setSortBy(
+                    nextSort,
+                  );
+
+                  void trackWebsiteEvent(
+                    "sort_changed",
+                    {
+                      metadata: {
+                        sort:
+                          nextSort,
+                      },
+                    },
+                  );
+                }}
+              >
                 {sortOptions.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
@@ -1551,8 +2557,30 @@ export default function ProductsPage() {
               <button
                 className="filter-reset"
                 onClick={() => {
-                  setPriceRange([0, 10000000]);
-                  setShowFilters(false);
+                  setPriceRange([
+                    0,
+                    10000000,
+                  ]);
+
+                  setShowFilters(
+                    false,
+                  );
+
+                  void trackWebsiteEvent(
+                    "price_filter_changed",
+                    {
+                      metadata: {
+                        minimum:
+                          0,
+
+                        maximum:
+                          10000000,
+
+                        reset:
+                          true,
+                      },
+                    },
+                  );
                 }}
               >
                 Reset
@@ -1563,14 +2591,42 @@ export default function ProductsPage() {
       </div>
 
       <div className="store-action-dock">
-        <button ref={wheelLauncherRef} className="wheel-fab" onClick={() => void openSpinWheel()} aria-label="Open Spin & Save">
+        <button
+          ref={wheelLauncherRef}
+          className="wheel-fab"
+          onClick={() =>
+            void openSpinWheel(
+              undefined,
+              "store_launcher",
+            )
+          }
+          aria-label="Open Spin & Save"
+        >
           <span className="wheel-fab-icon" aria-hidden="true"><i /></span>
           <span className="wheel-fab-copy">
             <strong>Spin &amp; Save</strong>
             <small>{launcherRewardCopy}</small>
           </span>
         </button>
-        <button className="cart-fab" onClick={() => setIsCartOpen(true)} aria-label={`Open cart with ${cartItemCount} items`}>
+        <button
+          className="cart-fab"
+          onClick={() => {
+            void trackWebsiteEvent(
+              "cart_opened",
+              {
+                metadata: {
+                  source:
+                    "store_launcher",
+                },
+              },
+            );
+
+            setIsCartOpen(
+              true,
+            );
+          }}
+          aria-label={`Open cart with ${cartItemCount} items`}
+        >
           <ShoppingCart size={20} />
           {cartItemCount > 0 && <span className="cart-fab-badge">{cartItemCount}</span>}
         </button>
@@ -1578,6 +2634,75 @@ export default function ProductsPage() {
 
       <section className="products-grid-section">
         <div className="section-shell">
+          {recommendationSurfaceAvailable &&
+            recommendationReady &&
+            recommendationConfig ? (
+            <CashOffRecommendations
+              eyebrow={
+                recommendationConfig.eyebrow
+              }
+              headline={
+                recommendationConfig.headline
+              }
+              bodyText={
+                recommendationConfig.bodyText
+              }
+              cashOffAmount={
+                launcherCashOff
+              }
+              products={
+                recommendationConfig.products
+              }
+              onProductClick={(
+                product,
+              ) =>
+                openRecommendedProduct(
+                  product as Product,
+                )
+              }
+              onComplete={() => {
+                window.sessionStorage.setItem(
+                  RECOMMENDATION_DISMISSED_KEY,
+                  "1",
+                );
+
+                setRecommendationDismissed(
+                  true,
+                );
+              }}
+              onDismiss={() => {
+                window.sessionStorage.setItem(
+                  RECOMMENDATION_DISMISSED_KEY,
+                  "1",
+                );
+
+                setRecommendationDismissed(
+                  true,
+                );
+
+                void trackWebsiteEvent(
+                  "recommendation_dismissed",
+                  {
+                    metadata: {
+                      placement:
+                        "products_top",
+
+                      product_ids:
+                        recommendationConfig
+                          .products
+                          .map(
+                            (
+                              product,
+                            ) =>
+                              product.id,
+                          ),
+                    },
+                  },
+                );
+              }}
+            />
+          ) : null}
+
           {spinError && <div className="spin-handoff-error" role="alert">{spinError}</div>}
           {loading ? (
             <LoadingSpinner />
