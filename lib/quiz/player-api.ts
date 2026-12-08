@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
-import type { PlayerResult, QuizState } from './types';
+import type { PlayerResult, QuizState, SubmitResult } from './types';
 import { ServerClock } from './clock';
 
 type Supa = ReturnType<typeof createClient>;
@@ -34,6 +34,8 @@ function friendlyError(message: string) {
 
 export const quizApi = {
   getState: (pin: string, clock?: ServerClock) => rpc<QuizState | null>('quiz_get_state', { p_pin: pin }, clock),
+  /** The TV's state: leaderboard and counts worked out live. */
+  getTvState: (pin: string, clock?: ServerClock) => rpc<QuizState | null>('quiz_tv_state', { p_pin: pin }, clock),
   join: (
     params: { pin: string; name: string; phone: string; consent: boolean; token?: string | null },
     clock?: ServerClock,
@@ -50,7 +52,7 @@ export const quizApi = {
       clock,
     ),
   submit: (token: string, index: number, choice: number) =>
-    rpc<{ accepted: boolean; reason?: string; response_ms?: number }>('quiz_submit_answer', {
+    rpc<SubmitResult>('quiz_submit_answer', {
       p_player_token: token,
       p_question_index: index,
       p_choice: choice,
@@ -60,11 +62,12 @@ export const quizApi = {
 
 /**
  * Live game state for one PIN. Realtime broadcast delivers changes instantly; polling
- * is the safety net (slow while Realtime is connected, faster when it is not). Because
- * every question opens a few seconds after it is published, a phone that misses the
- * broadcast still learns about the question before it opens.
+ * is the safety net (slow while Realtime is connected, faster when it is not). The TV
+ * (`tv`) polls about once a second for the live leaderboard; it also moves the game on
+ * when everyone has finished a round.
  */
-export function useQuizState(pin: string | null, clock: ServerClock, initial?: QuizState | null) {
+export function useQuizState(pin: string | null, clock: ServerClock, initial?: QuizState | null, opts?: { tv?: boolean }) {
+  const tv = !!opts?.tv;
   const [state, setState] = useState<QuizState | null>(initial ?? null);
   const [connected, setConnected] = useState(false);
   const [missing, setMissing] = useState(false);
@@ -73,6 +76,7 @@ export function useQuizState(pin: string | null, clock: ServerClock, initial?: Q
 
   const apply = useCallback((next: QuizState | null) => {
     if (!next) return;
+    // The TV's live polls carry the same version with fresher counts: take those too.
     if (next.v < versionRef.current) return;
     versionRef.current = next.v;
     setState(next);
@@ -81,7 +85,7 @@ export function useQuizState(pin: string | null, clock: ServerClock, initial?: Q
   const refresh = useCallback(async () => {
     if (!pin) return;
     try {
-      const next = await quizApi.getState(pin, clock);
+      const next = await (tv ? quizApi.getTvState(pin, clock) : quizApi.getState(pin, clock));
       if (next === null) {
         setMissing(true);
         return;
@@ -91,7 +95,7 @@ export function useQuizState(pin: string | null, clock: ServerClock, initial?: Q
     } catch {
       /* the next poll retries */
     }
-  }, [pin, clock, apply]);
+  }, [pin, clock, apply, tv]);
 
   useEffect(() => {
     if (initial) apply(initial);
@@ -117,7 +121,7 @@ export function useQuizState(pin: string | null, clock: ServerClock, initial?: Q
     const loop = async () => {
       if (stopped) return;
       if (document.visibilityState === 'visible') await refresh();
-      const base = connectedRef.current ? 6000 : 2500;
+      const base = tv ? 1000 : connectedRef.current ? 6000 : 2500;
       // Jitter spreads hundreds of phones out so they do not all hit the server together.
       timer = window.setTimeout(loop, base * (0.8 + Math.random() * 0.4));
     };

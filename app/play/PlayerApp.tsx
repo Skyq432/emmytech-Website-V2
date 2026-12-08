@@ -1,18 +1,21 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, CheckCircle2, Clock, Flag, Flame, Gift, Hash, Layers, Loader2, Lock, MessageCircle, ShoppingBag, Smartphone, Target, Trophy, X, Zap } from 'lucide-react';
+import { Check, CheckCircle2, Clock, Flag, Flame, Gift, Layers, Loader2, Lock, MessageCircle, ShoppingBag, Smartphone, Target, Trophy, X, Zap } from 'lucide-react';
 import { brand } from '@/lib/site-data';
 import { ServerClock, msUntil, useServerNow } from '@/lib/quiz/clock';
 import { quizApi, useQuizState } from '@/lib/quiz/player-api';
 import {
-  FIRST_LEAD_SECONDS,
+  FEEDBACK_MS,
+  FIRST_BREAK_SECONDS,
   OPTION_LETTERS,
   SHOUT_ENDS_AT_MS,
   claimWhatsAppUrl,
   placeName,
+  type AnswerResult,
   type PlayerResult,
   type QuizState,
+  type RoundQuestion,
 } from '@/lib/quiz/types';
 import { Backdrop, Emblem, Wordmark } from './ui/Brand';
 import { HowToPlay, ShoutIntro } from './ui/Intro';
@@ -259,37 +262,55 @@ function JoinScreen({ clock, defaultPin, onJoined }: { clock: ServerClock; defau
 
 /* ------------------------------- game ------------------------------- */
 
-type AnswerStatus = 'sending' | 'locked' | 'late' | 'error';
+/** This phone's answers in the round in play. */
+interface RoundProgress {
+  key: string;
+  answers: AnswerResult[];
+  /** Answers are refused (the round's clock ran out on the server). */
+  closed: boolean;
+}
 
 function GameScreen({ clock, session, initialState, onLeave }: { clock: ServerClock; session: Session; initialState: QuizState | null; onLeave: () => void }) {
   const { state, missing } = useQuizState(session.pin, clock, initialState);
   const now = useServerNow(clock, 100);
-  const [answer, setAnswer] = useState<{ index: number; choice: number; status: AnswerStatus } | null>(null);
-  const [result, setResult] = useState<{ key: string; data: PlayerResult; delta: number | null } | null>(null);
+  const [progress, setProgress] = useState<RoundProgress | null>(null);
+  const [flash, setFlash] = useState<AnswerResult | null>(null);
+  const [sending, setSending] = useState<number | null>(null);
+  const [sendError, setSendError] = useState(false);
+  const [score, setScore] = useState<number | null>(null);
+  const [result, setResult] = useState<{ key: string; data: PlayerResult } | null>(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
-  const checkedIndex = useRef<number | null>(null);
-  const lastRank = useRef<{ index: number; rank: number } | null>(null);
+  const flashTimer = useRef<number | undefined>(undefined);
 
   const phase = state?.phase;
-  const index = state?.index ?? -1;
+  const round = state?.round ?? null;
+  // A new key for every round played (started_at changes after a reset too).
+  const roundKey = phase === 'round' && round ? `${round.index}:${state?.started_at}` : null;
 
-  // If the page was reloaded mid-question, find out whether this player already answered.
+  // Pick up this round where the phone left it (first look, reload, lost signal).
   useEffect(() => {
-    if (phase !== 'question' || checkedIndex.current === index) return;
-    checkedIndex.current = index;
-    if (answer?.index === index) return;
+    if (!roundKey) return;
+    setFlash(null);
+    setSendError(false);
+    setProgress((p) => (p?.key === roundKey ? p : null));
+    let cancelled = false;
     quizApi
       .result(session.token)
       .then((r) => {
-        if (r.last && r.last.index === index && r.last.answered && r.last.choice !== null) {
-          setAnswer({ index, choice: r.last.choice, status: 'locked' });
-        }
+        if (cancelled) return;
+        setScore(r.score);
+        setProgress((p) => (p?.key === roundKey && p.answers.length >= (r.round?.answers.length ?? 0) ? p : { key: roundKey, answers: r.round?.answers ?? [], closed: false }));
       })
-      .catch(() => undefined);
-  }, [phase, index, session.token, answer?.index]);
+      .catch(() => !cancelled && setProgress((p) => p ?? { key: roundKey, answers: [], closed: false }));
+    return () => {
+      cancelled = true;
+    };
+  }, [roundKey, session.token]);
 
-  // After each reveal (and at the end) fetch this player's points, rank and streak.
-  const resultKey = state && (phase === 'reveal' || phase === 'finished') ? `${phase}:${index}:${state.v}` : null;
+  useEffect(() => () => window.clearTimeout(flashTimer.current), []);
+
+  // Between rounds and at the end: this player's round summary, rank and (at the end) prize.
+  const resultKey = state && (phase === 'break' || phase === 'finished') ? `${phase}:${state.round?.index ?? -1}:${state.prev_round?.index ?? -1}` : null;
   useEffect(() => {
     if (!resultKey) return;
     let cancelled = false;
@@ -299,11 +320,8 @@ function GameScreen({ clock, session, initialState, onLeave }: { clock: ServerCl
         .result(session.token)
         .then((data) => {
           if (cancelled) return;
-          // Places moved since the previous question (positive = up).
-          const prev = lastRank.current;
-          const delta = prev && data.rank !== null && prev.index < index ? prev.rank - data.rank : null;
-          if (data.rank !== null && (!prev || prev.index < index)) lastRank.current = { index, rank: data.rank };
-          setResult({ key: resultKey, data, delta });
+          setScore(data.score);
+          setResult({ key: resultKey, data });
         })
         .catch(() => {
           attempt += 1;
@@ -316,23 +334,45 @@ function GameScreen({ clock, session, initialState, onLeave }: { clock: ServerCl
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [resultKey, session.token, index]);
+  }, [resultKey, session.token]);
 
-  const choose = async (choice: number) => {
-    if (!state || state.phase !== 'question' || answer?.index === state.index) return;
-    const qIndex = state.index;
-    setAnswer({ index: qIndex, choice, status: 'sending' });
+  const choose = async (question: RoundQuestion, choice: number) => {
+    if (!roundKey || !progress || progress.key !== roundKey || sending !== null || flash) return;
+    setSending(choice);
+    setSendError(false);
     if (navigator.vibrate) navigator.vibrate(30);
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        const res = await quizApi.submit(session.token, qIndex, choice);
-        setAnswer({ index: qIndex, choice, status: res.accepted || res.reason === 'already_answered' ? 'locked' : 'late' });
+        const res = await quizApi.submit(session.token, question.index, choice);
+        setSending(null);
+        if ((res.accepted || res.reason === 'already_answered') && res.correct_index !== undefined) {
+          const answer: AnswerResult = {
+            index: question.index,
+            choice: res.choice ?? choice,
+            correct: !!res.correct,
+            correct_index: res.correct_index,
+            points: res.points ?? 0,
+          };
+          if (res.score !== undefined) setScore(res.score);
+          if (navigator.vibrate) navigator.vibrate(answer.correct ? [40] : [90, 60, 90]);
+          setFlash(answer);
+          setProgress((p) => (p && p.key === roundKey ? { ...p, answers: [...p.answers.filter((a) => a.index !== answer.index), answer] } : p));
+          window.clearTimeout(flashTimer.current);
+          flashTimer.current = window.setTimeout(() => setFlash(null), FEEDBACK_MS);
+        } else if (res.reason === 'out_of_order') {
+          // The server has a different count (another tab?): take its list.
+          const r = await quizApi.result(session.token);
+          setProgress({ key: roundKey, answers: r.round?.answers ?? [], closed: false });
+        } else {
+          setProgress((p) => (p && p.key === roundKey ? { ...p, closed: true } : p));
+        }
         return;
       } catch {
         await new Promise((r) => setTimeout(r, 400));
       }
     }
-    setAnswer({ index: qIndex, choice, status: 'error' });
+    setSending(null);
+    setSendError(true);
   };
 
   const leave = confirmLeave ? (
@@ -359,7 +399,7 @@ function GameScreen({ clock, session, initialState, onLeave }: { clock: ServerCl
     return (
       <main className="qz-phone">
         <section className="qz-scene qz-scene--full qz-sky">
-            {bar(false)}
+          {bar(false)}
           <div className="qz-scene-hero">
             {missing ? (
               <>
@@ -382,13 +422,13 @@ function GameScreen({ clock, session, initialState, onLeave }: { clock: ServerCl
     );
   }
 
-  const myResult = result && resultKey && result.key === resultKey ? result : null;
+  const myResult = result && resultKey && result.key === resultKey ? result.data : null;
 
   if (state.phase === 'lobby') {
     return (
       <main className="qz-phone">
         <section className="qz-scene qz-sky">
-            {bar(false)}
+          {bar(false)}
           <div className="qz-scene-hero">
             <Emblem icon={CheckCircle2} tone={2} variant="solid" size={60} />
             <h2 className="qz-scene-title">You&apos;re in, {firstName(session.name)}!</h2>
@@ -411,34 +451,54 @@ function GameScreen({ clock, session, initialState, onLeave }: { clock: ServerCl
     );
   }
 
-  if (state.phase === 'question' && state.question) {
-    const toStart = msUntil(state.started_at, now);
-    // The first question opens with the shout, synced to the server clock.
-    if (state.index === 0 && toStart > SHOUT_ENDS_AT_MS) {
-      return <ShoutIntro elapsedMs={FIRST_LEAD_SECONDS * 1000 - toStart} />;
+  if (state.phase === 'break' && round) {
+    const toStart = msUntil(state.ends_at, now);
+    // Round 1 opens with the shout, synced to the server clock.
+    if (round.no === 1 && !state.paused && toStart > SHOUT_ENDS_AT_MS) {
+      return <ShoutIntro elapsedMs={FIRST_BREAK_SECONDS * 1000 - toStart} />;
     }
-    if (toStart > 0) {
-      return (
-        <main className="qz-phone">
-          <section className="qz-scene qz-scene--full qz-sky">
-                {bar(false)}
-            <ReadyView state={state} toStart={toStart} />
-            <Backdrop />
-          </section>
-        </main>
-      );
-    }
+    return (
+      <main className="qz-phone">
+        <section className="qz-scene qz-scene--full qz-sky">
+          {bar(false)}
+          <BreakView state={state} toStart={toStart} result={myResult} />
+          <Backdrop />
+        </section>
+      </main>
+    );
+  }
+
+  if (state.phase === 'round' && round?.questions) {
+    return (
+      <main className="qz-phone">
+        <div className="qz-play">
+          {bar(true)}
+          <RoundView
+            state={state}
+            now={now}
+            progress={progress && progress.key === roundKey ? progress : null}
+            flash={flash}
+            sending={sending}
+            sendError={sendError}
+            score={score}
+            onChoose={choose}
+          />
+        </div>
+      </main>
+    );
   }
 
   return (
     <main className="qz-phone">
       <div className="qz-play">
         {bar(true)}
-        {state.phase === 'question' && state.question && (
-          <QuestionView state={state} now={now} answer={answer?.index === state.index ? answer : null} onChoose={choose} />
+        {state.phase === 'finished' ? (
+          <FinishedView state={state} result={myResult} name={session.name} />
+        ) : (
+          <div className="qz-stage">
+            <Loader2 size={34} className="qz-spin" />
+          </div>
         )}
-        {state.phase === 'reveal' && state.question && <RevealView state={state} result={myResult?.data ?? null} delta={myResult?.delta ?? null} />}
-        {state.phase === 'finished' && <FinishedView state={state} result={myResult?.data ?? null} name={session.name} />}
       </div>
     </main>
   );
@@ -448,39 +508,53 @@ function GameScreen({ clock, session, initialState, onLeave }: { clock: ServerCl
 
 const roundTone = (roundNo: number) => (roundNo - 1) % 4;
 
-function ReadyView({ state, toStart }: { state: QuizState; toStart: number }) {
-  const q = state.question!;
-  const secs = Math.ceil(toStart / 1000);
-  const named = state.rounds?.length > 0;
+/** Between rounds: how the last round went, then "Are you ready for Round N?" with a countdown. */
+function BreakView({ state, toStart, result }: { state: QuizState; toStart: number; result: PlayerResult | null }) {
+  const round = state.round!;
+  const secs = Math.max(0, Math.ceil(toStart / 1000));
+  const named = state.rounds?.length > 0 && round.name;
+  const summary = state.prev_round && result?.round && result.round.index === state.prev_round.index ? result.round : null;
   return (
-    <div className="qz-scene-hero" style={{ gap: 22 }}>
-      {q.new_round && named ? (
-        <div className={`qz-roundcard qz-tone-${roundTone(q.round_no)}`}>
-          <div className="qz-roundcard-kicker">
-            <span className="qz-chip">
-              Round {q.round_no} of {q.round_count}
-            </span>
-            <Emblem icon={Layers} tone={roundTone(q.round_no) as 0 | 1 | 2 | 3} size={44} />
-          </div>
-          <h2>{state.rounds[q.round]}</h2>
-          <p>
-            {q.round_total} {q.round_total === 1 ? 'question' : 'questions'} · your points carry over
-          </p>
-        </div>
-      ) : (
-        <div className="qz-roundcard">
-          <div className="qz-roundcard-kicker">
-            <span className="qz-chip">Get ready</span>
-            <span className="qz-qcount">
-              {named ? `Q${q.round_pos} of ${q.round_total}` : `Q${state.index + 1} of ${state.total}`}
-            </span>
-          </div>
-          <h2 style={{ fontSize: 22 }}>{q.prompt}</h2>
+    <div className="qz-scene-hero" style={{ gap: 18 }}>
+      {state.prev_round && (
+        <div className="qz-roundsum">
+          <span className="qz-roundsum-kicker">Round {state.prev_round.no} done</span>
+          {summary && result ? (
+            <>
+              <b>
+                {summary.correct} of {summary.size} right · +{summary.points.toLocaleString()}
+              </b>
+              <span>
+                You&apos;re <strong>#{result.rank ?? '–'}</strong> of {result.player_count.toLocaleString()} · {result.score.toLocaleString()} points
+              </span>
+            </>
+          ) : (
+            <Loader2 size={22} className="qz-spin" />
+          )}
         </div>
       )}
-      <div className="qz-countdown" aria-live="polite">
-        <span key={secs}>{secs}</span>
+      <div className={`qz-roundcard qz-tone-${roundTone(round.no)}`}>
+        <div className="qz-roundcard-kicker">
+          <span className="qz-chip">
+            Round {round.no} of {round.count}
+          </span>
+          <Emblem icon={Layers} tone={roundTone(round.no) as 0 | 1 | 2 | 3} size={44} />
+        </div>
+        <h2>{round.no === 1 ? (named ? round.name : 'Get ready!') : `Are you ready for Round ${round.no}?`}</h2>
+        <p>
+          {round.no > 1 && named ? `${round.name} · ` : ''}
+          {round.size} {round.size === 1 ? 'question' : 'questions'} · {round.seconds} seconds · answer at your own speed
+        </p>
       </div>
+      {state.paused ? (
+        <div className="qz-pill qz-pill--glass" style={{ height: 'auto', padding: '10px 16px' }}>
+          <Clock size={16} /> The host will start the round shortly
+        </div>
+      ) : (
+        <div className="qz-countdown" aria-live="polite">
+          <span key={secs}>{secs}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -501,86 +575,134 @@ function TimerRing({ msLeft, total }: { msLeft: number; total: number }) {
   );
 }
 
-function QuestionHeader({ state, right }: { state: QuizState; right?: React.ReactNode }) {
-  const q = state.question!;
-  const named = state.rounds?.length > 0;
-  return (
-    <div className="qz-qbar">
-      <div className="qz-qbar-left">
-        {named && (
-          <span className={`qz-chip qz-tone-${roundTone(q.round_no)}`} style={{ justifySelf: 'start' }}>
-            Round {q.round_no} · {state.rounds[q.round]}
-          </span>
-        )}
-        <span className="qz-qcount">{named ? `Question ${q.round_pos} of ${q.round_total}` : `Question ${state.index + 1} of ${state.total}`}</span>
-      </div>
-      {right}
-    </div>
-  );
-}
-
-function QuestionView({
+/** The round in play: this player's next question, the green/red flash after each answer, then "done". */
+function RoundView({
   state,
   now,
-  answer,
+  progress,
+  flash,
+  sending,
+  sendError,
+  score,
   onChoose,
 }: {
   state: QuizState;
   now: number;
-  answer: { index: number; choice: number; status: AnswerStatus } | null;
-  onChoose: (choice: number) => void;
+  progress: RoundProgress | null;
+  flash: AnswerResult | null;
+  sending: number | null;
+  sendError: boolean;
+  score: number | null;
+  onChoose: (q: RoundQuestion, choice: number) => void;
 }) {
-  const q = state.question!;
+  const round = state.round!;
+  const questions = round.questions ?? [];
   const toEnd = msUntil(state.ends_at, now);
+  const named = state.rounds?.length > 0 && round.name;
 
-  if (answer) {
+  const head = (pos: number | null) => (
+    <div className="qz-qbar">
+      <div className="qz-qbar-left">
+        <span className={`qz-chip qz-tone-${roundTone(round.no)}`} style={{ justifySelf: 'start' }}>
+          Round {round.no}
+          {named ? ` · ${round.name}` : ''}
+        </span>
+        <span className="qz-qcount">
+          {pos !== null ? `Question ${pos} of ${questions.length}` : `${questions.length} of ${questions.length} answered`}
+          {score !== null && (
+            <span className="qz-score-pill">
+              <Zap size={13} /> {score.toLocaleString()}
+            </span>
+          )}
+        </span>
+      </div>
+      <TimerRing msLeft={toEnd} total={round.seconds * 1000} />
+    </div>
+  );
+
+  if (!progress) {
     return (
       <>
-        <QuestionHeader state={state} />
+        {head(null)}
         <div className="qz-stage">
-          {answer.status === 'sending' ? <Loader2 size={40} className="qz-spin" /> : answer.status === 'locked' ? <Emblem icon={Lock} tone={0} size={72} /> : <Emblem icon={Clock} tone="red" size={72} />}
-          <h2 className="qz-stage-title">
-            {answer.status === 'sending' && 'Sending…'}
-            {answer.status === 'locked' && 'Locked in!'}
-            {answer.status === 'late' && 'Too late for this one'}
-            {answer.status === 'error' && 'Answer not sent'}
-          </h2>
-          <div className={`qz-picked qz-tone-${answer.choice}`}>
-            <span className="qz-iconchip">{OPTION_LETTERS[answer.choice]}</span>
-            {q.options[answer.choice]}
-          </div>
-          <p className="qz-muted">{answer.status === 'error' ? 'Check your connection. You can still play the next one.' : 'Waiting for everyone else…'}</p>
+          <Loader2 size={36} className="qz-spin" />
         </div>
       </>
     );
   }
 
-  if (toEnd <= 0) {
+  const done = progress.answers.length;
+  // While the flash is up, keep showing the question just answered.
+  const shownIndex = flash ? questions.findIndex((q) => q.index === flash.index) : done;
+  const question = shownIndex >= 0 ? questions[shownIndex] : undefined;
+
+  if (!question || (!flash && (toEnd <= 0 || progress.closed))) {
+    const right = progress.answers.filter((a) => a.correct).length;
+    const points = progress.answers.reduce((sum, a) => sum + a.points, 0);
+    const finished = done >= questions.length;
     return (
       <>
-        <QuestionHeader state={state} />
+        {head(null)}
         <div className="qz-stage">
-          <Emblem icon={Clock} tone="red" size={72} />
-          <h2 className="qz-stage-title">Time&apos;s up!</h2>
-          <p className="qz-muted">Be quicker on the next one.</p>
+          <Emblem icon={finished ? CheckCircle2 : Clock} tone={finished ? 2 : 'red'} variant="solid" size={72} className="qz-emblem--pop" />
+          <h2 className="qz-stage-title">{finished ? 'Round done!' : "Time's up!"}</h2>
+          <span className="qz-result-chip qz-tone-2">
+            {right} of {questions.length} right · +{points.toLocaleString()}
+          </span>
+          <p className="qz-muted">
+            {toEnd > 0 ? 'Waiting for the others. Watch the leaderboard on the big screen.' : 'Adding up the round…'}
+          </p>
+          <span className="qz-dots" aria-hidden>
+            <span />
+            <span />
+            <span />
+          </span>
         </div>
       </>
     );
   }
 
-  const stack = q.options.some((o) => o.length > 34) || q.options.length < 3;
+  const stack = question.options.some((o) => o.length > 34) || question.options.length < 3;
   return (
     <>
-      <QuestionHeader state={state} right={<TimerRing msLeft={toEnd} total={q.time_limit * 1000} />} />
-      <p className="qz-prompt">{q.prompt}</p>
-      <div className={`qz-answers${stack ? ' qz-answers--stack' : ''}`}>
-        {q.options.map((option, i) => (
-          <button key={i} className={`qz-answer qz-tone-${i}`} onClick={() => onChoose(i)}>
-            <span className="qz-iconchip">{OPTION_LETTERS[i]}</span>
-            <span>{option}</span>
-          </button>
-        ))}
+      {head(shownIndex + 1)}
+      <p className="qz-prompt" key={`p${question.index}`}>
+        {question.prompt}
+      </p>
+      {flash && (
+        <span className={`qz-result-chip qz-flash-chip ${flash.correct ? 'qz-tone-2' : 'qz-tone-red'}`}>
+          {flash.correct ? (
+            <>
+              <Check size={18} strokeWidth={3} /> Correct · +{flash.points.toLocaleString()}
+            </>
+          ) : (
+            <>
+              <X size={18} strokeWidth={3} /> Not quite
+            </>
+          )}
+        </span>
+      )}
+      <div className={`qz-answers${stack ? ' qz-answers--stack' : ''}`} key={`a${question.index}`}>
+        {question.options.map((option, i) => {
+          const isRight = flash ? i === flash.correct_index : false;
+          const picked = flash ? i === flash.choice : sending === i;
+          const cls = flash ? (isRight ? ' qz-answer--right' : ' qz-answer--wrong') : '';
+          return (
+            <button
+              key={i}
+              className={`qz-answer qz-tone-${i}${cls}${picked ? ' qz-answer--picked' : ''}`}
+              onClick={() => onChoose(question, i)}
+              disabled={!!flash || sending !== null}
+            >
+              <span className="qz-iconchip">
+                {flash ? isRight ? <Check size={20} strokeWidth={3} /> : <X size={20} strokeWidth={3} /> : sending === i ? <Loader2 size={18} className="qz-spin" /> : OPTION_LETTERS[i]}
+              </span>
+              <span>{option}</span>
+            </button>
+          );
+        })}
       </div>
+      {sendError && <p className="qz-error">Answer not sent. Check your connection and tap again.</p>}
     </>
   );
 }
@@ -595,83 +717,6 @@ function Stat({ icon, tone, label, value, note, noteKind }: { icon: React.ReactN
       <div className="qz-stat-value">{value}</div>
       {note && <div className={`qz-stat-note${noteKind ? ` qz-stat-note--${noteKind}` : ''}`}>{note}</div>}
     </div>
-  );
-}
-
-function RevealView({ state, result, delta }: { state: QuizState; result: PlayerResult | null; delta: number | null }) {
-  const q = state.question!;
-  const correct = q.correct_index ?? 0;
-  if (!result) {
-    return (
-      <div className="qz-stage">
-        <Loader2 size={36} className="qz-spin" />
-        <p className="qz-muted">Checking your answer…</p>
-      </div>
-    );
-  }
-  const last = result.last && result.last.index === state.index ? result.last : null;
-  const answered = !!last?.answered;
-  const isRight = !!last?.correct;
-
-  return (
-    <>
-      <QuestionHeader state={state} />
-      <div className="qz-stage" style={{ justifyContent: 'flex-start', paddingTop: 6 }}>
-        <Emblem icon={isRight ? Check : X} tone={isRight ? 2 : 'red'} variant="solid" size={84} className="qz-emblem--pop" />
-        <span className={`qz-result-chip ${isRight ? 'qz-tone-2' : 'qz-tone-red'}`}>
-          {isRight ? (
-            <>
-              <Check size={18} strokeWidth={3} /> +{(last?.points ?? 0).toLocaleString()}
-            </>
-          ) : answered ? (
-            'Not quite'
-          ) : (
-            'No answer'
-          )}
-        </span>
-        <h2 className="qz-stage-title">{isRight ? 'Correct!' : answered ? 'So close.' : 'Too slow!'}</h2>
-        {!isRight && (
-          <div className={`qz-picked qz-tone-${correct}`}>
-            <span className="qz-iconchip">{OPTION_LETTERS[correct]}</span>
-            <span>
-              <small className="qz-muted" style={{ display: 'block', fontSize: 12 }}>
-                The answer was
-              </small>
-              {q.options[correct]}
-            </span>
-          </div>
-        )}
-        <div className="qz-stats qz-stats--3">
-          <Stat icon={<Zap size={14} />} tone="0" label="Points" value={(result.score ?? 0).toLocaleString()} />
-          <Stat
-            icon={<Hash size={14} />}
-            tone="3"
-            label="Rank"
-            value={`#${result.rank ?? '–'}`}
-            note={delta ? `${delta > 0 ? '▲' : '▼'} ${Math.abs(delta)} ${Math.abs(delta) === 1 ? 'place' : 'places'}` : `of ${result.player_count.toLocaleString()}`}
-            noteKind={delta ? (delta > 0 ? 'up' : 'down') : undefined}
-          />
-          <Stat icon={<Flame size={14} />} tone="1" label="Streak" value={result.streak} note={`best ${result.best_streak}`} />
-        </div>
-        <p className="qz-nudge">
-          {result.rank === 1 ? (
-            <>
-              <b>You&apos;re leading.</b> Hold on to it.
-            </>
-          ) : result.behind !== null && result.rank !== null ? (
-            result.behind === 0 ? (
-              <>
-                Level on points with <b>#{result.rank - 1}</b>. Be faster.
-              </>
-            ) : (
-              <>
-                <b>{result.behind.toLocaleString()} points</b> behind #{result.rank - 1}
-              </>
-            )
-          ) : null}
-        </p>
-      </div>
-    </>
   );
 }
 
