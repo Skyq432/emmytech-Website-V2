@@ -1,19 +1,17 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { Tv } from 'lucide-react';
-import { ServerClock, msUntil, useServerNow } from '@/lib/quiz/clock';
+import { ServerClock, useServerNow } from '@/lib/quiz/clock';
 import { useQuizState } from '@/lib/quiz/player-api';
 import { Backdrop, Wordmark } from '../ui/Brand';
-import { BoardStage, LeaderRail, LobbyStage, PodiumStage, QuestionStage, ReadyStage, RevealStage, StageFrame } from '../ui/Stage';
-
-/** How long the answer breakdown stays up after a reveal before the TV switches to the leaderboard. */
-const REVEAL_MS = 7000;
+import { BreakStage, LobbyStage, PodiumStage, RoundStage, StageFrame } from '../ui/Stage';
 
 /**
  * Display-only screen for any TV: no buttons, nothing to sign in to. It follows the game by
- * itself (the same public state the phones use) and keeps the leaderboard on screen.
+ * itself and never shows the questions: during a round it shows the clock and the live
+ * leaderboard, between rounds "Are you ready for Round N?", at the end the winners.
  */
 export default function TvApp({ initialPin }: { initialPin: string | null }) {
   const [pin, setPin] = useState(initialPin);
@@ -23,11 +21,10 @@ export default function TvApp({ initialPin }: { initialPin: string | null }) {
 
 function TvScreen({ pin }: { pin: string }) {
   const [clock] = useState(() => new ServerClock());
-  const { state, missing } = useQuizState(pin, clock);
+  const { state, missing } = useQuizState(pin, clock, null, { tv: true });
   const now = useServerNow(clock, 100);
   const [qr, setQr] = useState<string | null>(null);
   const [origin, setOrigin] = useState('');
-  const revealSeen = useRef<{ v: string; at: number } | null>(null);
 
   useEffect(() => setOrigin(window.location.origin), []);
   useEffect(() => {
@@ -53,40 +50,13 @@ function TvScreen({ pin }: { pin: string }) {
     </span>
   );
 
-  // Track when this reveal started on this screen, to switch to the leaderboard after a while.
-  if (state.phase === 'reveal') {
-    const key = `${state.index}:${state.v}`;
-    if (!revealSeen.current || revealSeen.current.v.split(':')[0] !== String(state.index)) revealSeen.current = { v: key, at: Date.now() };
-  }
-  const sinceReveal = revealSeen.current ? Date.now() - revealSeen.current.at : 0;
-
   let body: React.ReactNode;
   if (state.phase === 'lobby') {
     body = <LobbyStage state={state} joinHost={origin.replace(/^https?:\/\//, '')} qr={qr} players={[]} count={state.player_count} />;
-  } else if (state.phase === 'question' && state.question) {
-    body =
-      msUntil(state.started_at, now) > 0 ? (
-        <ReadyStage state={state} now={now} />
-      ) : (
-        <section className="qz-screen-main qz-screen-main--split">
-          <div className="qz-screen-col">
-            <QuestionStage state={state} now={now} />
-          </div>
-          <LeaderRail state={state} />
-        </section>
-      );
-  } else if (state.phase === 'reveal' && state.question) {
-    body =
-      sinceReveal < REVEAL_MS ? (
-        <section className="qz-screen-main qz-screen-main--split">
-          <div className="qz-screen-col">
-            <RevealStage state={state} />
-          </div>
-          <LeaderRail state={state} />
-        </section>
-      ) : (
-        <BoardStage state={state} />
-      );
+  } else if (state.phase === 'break' && state.round) {
+    body = <BreakStage state={state} now={now} />;
+  } else if (state.phase === 'round' && state.round) {
+    body = <RoundStage state={state} now={now} />;
   } else {
     // The winners stay up top with the rest of the top 10 underneath: one steady final screen.
     body = <PodiumStage state={state} />;
