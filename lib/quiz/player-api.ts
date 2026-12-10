@@ -36,21 +36,27 @@ export const quizApi = {
   getState: (pin: string, clock?: ServerClock) => rpc<QuizState | null>('quiz_get_state', { p_pin: pin }, clock),
   /** The TV's state: leaderboard and counts worked out live. */
   getTvState: (pin: string, clock?: ServerClock) => rpc<QuizState | null>('quiz_tv_state', { p_pin: pin }, clock),
-  join: (
-    params: { pin: string; name: string; phone: string; consent: boolean; token?: string | null },
+  join: async (
+    params: { pin: string; name: string; phone: string; email?: string | null; consent: boolean; token?: string | null },
     clock?: ServerClock,
-  ) =>
-    rpc<{ player_token: string; name: string; resumed: boolean; state: QuizState }>(
-      'quiz_join',
-      {
-        p_pin: params.pin,
-        p_name: params.name,
-        p_phone: params.phone,
-        p_marketing_consent: params.consent,
-        p_player_token: params.token ?? null,
-      },
-      clock,
-    ),
+  ) => {
+    type JoinResult = { player_token: string; name: string; resumed: boolean; state: QuizState };
+    const base = {
+      p_pin: params.pin,
+      p_name: params.name,
+      p_phone: params.phone,
+      p_marketing_consent: params.consent,
+      p_player_token: params.token ?? null,
+    };
+    if (!params.email) return rpc<JoinResult>('quiz_join', base, clock);
+    try {
+      return await rpc<JoinResult>('quiz_join', { ...base, p_email: params.email }, clock);
+    } catch (e) {
+      // A database without the email column yet: join without it rather than block the player.
+      if (e instanceof Error && /could not find the function/i.test(e.message)) return rpc<JoinResult>('quiz_join', base, clock);
+      throw e;
+    }
+  },
   submit: (token: string, index: number, choice: number) =>
     rpc<SubmitResult>('quiz_submit_answer', {
       p_player_token: token,

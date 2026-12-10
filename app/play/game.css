@@ -181,6 +181,7 @@
 .qz-field { display: grid; gap: 6px; margin-bottom: 14px; }
 .qz-field label { font-weight: 700; font-size: 13.5px; color: var(--ink); }
 .qz-field small { color: var(--muted); font-size: 12.5px; }
+.qz-optional { font-weight: 500; color: var(--muted); }
 .qz-input {
   width: 100%;
   height: 48px;

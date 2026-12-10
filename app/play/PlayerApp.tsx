@@ -5,6 +5,7 @@ import { Check, CheckCircle2, Clock, Flag, Flame, Gift, Layers, Loader2, Lock, M
 import { brand } from '@/lib/site-data';
 import { ServerClock, msUntil, useServerNow } from '@/lib/quiz/clock';
 import { quizApi, useQuizState } from '@/lib/quiz/player-api';
+import { isEmail, isRealNgPhone } from '@/lib/quiz/phone';
 import {
   FEEDBACK_MS,
   FIRST_BREAK_SECONDS,
@@ -25,6 +26,7 @@ interface Session {
   token: string;
   name: string;
   phone: string;
+  email?: string;
   consent: boolean;
 }
 
@@ -83,7 +85,7 @@ export default function PlayerApp({ initialPin }: { initialPin: string | null })
 
   const onJoined = useCallback((s: Session, state: QuizState) => {
     writeJson(sessionKey(s.pin), s);
-    writeJson(PROFILE_KEY, { name: s.name, phone: s.phone });
+    writeJson(PROFILE_KEY, { name: s.name, phone: s.phone, email: s.email ?? '' });
     try {
       window.localStorage.setItem(LAST_PIN_KEY, s.pin);
     } catch {
@@ -120,6 +122,7 @@ function JoinScreen({ clock, defaultPin, onJoined }: { clock: ServerClock; defau
   const [pin, setPin] = useState(defaultPin);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -127,10 +130,11 @@ function JoinScreen({ clock, defaultPin, onJoined }: { clock: ServerClock; defau
   const [pinChecked, setPinChecked] = useState(false);
 
   useEffect(() => {
-    const profile = readJson<{ name: string; phone: string }>(PROFILE_KEY);
+    const profile = readJson<{ name: string; phone: string; email?: string }>(PROFILE_KEY);
     if (profile) {
       setName(profile.name ?? '');
       setPhone(profile.phone ?? '');
+      setEmail(profile.email ?? '');
     }
   }, []);
 
@@ -158,11 +162,14 @@ function JoinScreen({ clock, defaultPin, onJoined }: { clock: ServerClock; defau
     setError(null);
     if (!/^\d{6}$/.test(pin)) return setError('Enter the 6-digit game PIN shown on the big screen.');
     if (name.trim().length < 2) return setError('Enter your name (at least 2 letters).');
-    if (phone.replace(/\D/g, '').length < 8) return setError('Enter your phone number.');
+    if (!isRealNgPhone(phone))
+      return setError('That phone number is not valid. Enter your real number, e.g. 0803 123 4567. Winners are contacted on it.');
+    const mail = email.trim().toLowerCase();
+    if (mail && !isEmail(mail)) return setError('That email does not look right. Check it or leave it empty.');
     setBusy(true);
     try {
-      const res = await quizApi.join({ pin, name: name.trim(), phone: phone.trim(), consent }, clock);
-      onJoined({ pin, token: res.player_token, name: res.name, phone: phone.trim(), consent }, res.state);
+      const res = await quizApi.join({ pin, name: name.trim(), phone: phone.trim(), email: mail || null, consent }, clock);
+      onJoined({ pin, token: res.player_token, name: res.name, phone: phone.trim(), email: mail, consent }, res.state);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not join. Try again.');
     } finally {
@@ -239,7 +246,25 @@ function JoinScreen({ clock, defaultPin, onJoined }: { clock: ServerClock; defau
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
           />
-          <small>We use it to contact winners.</small>
+          <small>Use your real WhatsApp number. Winners are contacted on it.</small>
+        </div>
+        <div className="qz-field">
+          <label htmlFor="qz-email">
+            Email <span className="qz-optional">(optional)</span>
+          </label>
+          <input
+            id="qz-email"
+            className="qz-input"
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            autoCapitalize="off"
+            spellCheck={false}
+            maxLength={120}
+            placeholder="you@example.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
         </div>
         <label className="qz-check">
           <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
