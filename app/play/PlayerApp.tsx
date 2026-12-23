@@ -20,6 +20,7 @@ import {
 } from '@/lib/quiz/types';
 import { Backdrop, Emblem, Wordmark } from './ui/Brand';
 import { HowToPlay, ShoutIntro } from './ui/Intro';
+import { PLAY as PLAY_ROOM_API } from './room/config';
 
 interface Session {
   pin: string;
@@ -116,6 +117,17 @@ export default function PlayerApp({ initialPin }: { initialPin: string | null })
   return <GameScreen key={session.pin + session.token} clock={clock} session={session} initialState={joinState} onLeave={onLeave} />;
 }
 
+/** True when the PIN belongs to a Read the Room game (it runs in Emmytech OS). */
+async function isReadTheRoomPin(pin: string): Promise<boolean> {
+  try {
+    const res = await fetch(PLAY_ROOM_API, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'state', params: { pin } }), cache: 'no-store' });
+    const json = (await res.json().catch(() => null)) as { ok?: boolean } | null;
+    return Boolean(json?.ok);
+  } catch {
+    return false;
+  }
+}
+
 /* ------------------------------- join ------------------------------- */
 
 function JoinScreen({ clock, defaultPin, onJoined }: { clock: ServerClock; defaultPin: string; onJoined: (s: Session, state: QuizState) => void }) {
@@ -146,8 +158,13 @@ function JoinScreen({ clock, defaultPin, onJoined }: { clock: ServerClock; defau
     let cancelled = false;
     quizApi
       .getState(pin, clock)
-      .then((s) => {
+      .then(async (s) => {
         if (cancelled) return;
+        // Not an EmmyTechooooo! game: it may be a Read the Room code (staff retreat game).
+        if (!s && (await isReadTheRoomPin(pin)) && !cancelled) {
+          window.location.assign(`/play/room/${pin}`);
+          return;
+        }
         setGame(s);
         setPinChecked(true);
       })
